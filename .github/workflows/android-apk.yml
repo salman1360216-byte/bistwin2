@@ -1,3 +1,4 @@
+
 name: Build BIST WIN APK
 
 on:
@@ -16,29 +17,57 @@ jobs:
 
     steps:
       - name: Checkout source
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
 
       - name: Set up Java
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Gradle
+      - name: Install Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
 
-      - name: Verify Android project location
-        run: test -f BistWin/settings.gradle.kts && test -f BistWin/app/build.gradle.kts
+      - name: Find Android project
+        shell: bash
+        run: |
+          PROJECT_FILE=$(find . -type f \( -name settings.gradle.kts -o -name settings.gradle \) -not -path '*/.git/*' | head -n 1)
 
-      - name: Build debug APK
-        run: gradle --no-daemon -p BistWin assembleDebug
+          if [ -z "$PROJECT_FILE" ]; then
+            ZIP_FILE=$(find . -maxdepth 3 -type f -iname '*.zip' | head -n 1)
+            if [ -n "$ZIP_FILE" ]; then
+              mkdir -p extracted
+              unzip -o "$ZIP_FILE" -d extracted
+              PROJECT_FILE=$(find extracted -type f \( -name settings.gradle.kts -o -name settings.gradle \) | head -n 1)
+            fi
+          fi
+
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "Android Gradle project not found"
+            find . -maxdepth 4 -type f | head -n 100
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+
+          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ] && [ ! -f "$PROJECT_DIR/app/build.gradle" ]; then
+            echo "App module not found"
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Project found: $PROJECT_DIR"
+
+      - name: Build APK
+        run: |
+          gradle --no-daemon -p "$PROJECT_DIR" assembleDebug
+          cp "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" app-debug.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: BIST-WIN-debug-APK
-          path: BistWin/app/build/outputs/apk/debug/app-debug.apk
+          name: BIST-WIN-APK
+          path: app-debug.apk
           if-no-files-found: error
-          retention-days: 14
